@@ -401,7 +401,7 @@ class RscSearchScraper(SearchScraper):
 
     def perform_search(self, query, page=1, driver=None):
         """Due to RSC not accepting html requests, Selenium is used.
-        By default, the Firefox webdriver is used."""
+        By default, the Firefox webdriver is used. You should ensure that the driver matches your installed browser version. """
         if driver is None:
             if self.driver is None:
                 driver = webdriver.Firefox()
@@ -409,9 +409,9 @@ class RscSearchScraper(SearchScraper):
                 driver = self.driver
         log.debug("Processing query: %s" % query)
 
-        url = "http://pubs.rsc.org/en/results?searchtext="
+        #url = "http://pubs.rsc.org/en/results?searchtext="
 
-        url = url + query
+        url = query #url + query - rjh256 removed to allow for more flexible queries, just copy the 
         driver.get(url)
 
         # To make sure we don't overload the server
