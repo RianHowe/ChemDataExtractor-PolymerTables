@@ -8,6 +8,7 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 from __future__ import unicode_literals
+from __future__ import annotations
 import logging
 import re
 
@@ -20,6 +21,7 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
+from selenium.common.exceptions import TimeoutException
 
 from ...text.processors import Substitutor, Discard, Chain, LStrip, RStrip, LAdd
 from ...text.normalize import normalize
@@ -243,6 +245,49 @@ strip_cit_html = Cleaner(strip_xpath=".//*", kill_xpath=".//a")
 #: Substitutor that replaces RSC escape codes with the actual unicode character
 rsc_substitute = Substitutor(CHAR_REPLACEMENTS)
 
+def dismiss_onetrust(driver, timeout: float = 3.0) -> bool:
+    """
+    Best-effort dismissal of OneTrust cookie/consent overlays.
+
+    Returns True if it likely did something (clicked a button or hid an overlay),
+    False if nothing was found / nothing worked.
+    """
+    # Common OneTrust accept button IDs/selectors
+    candidates = [
+        (By.ID, "onetrust-accept-btn-handler"),
+        (By.CSS_SELECTOR, "#onetrust-banner-sdk #onetrust-accept-btn-handler"),
+        (By.CSS_SELECTOR, "#onetrust-banner-sdk button[aria-label*='Accept']"),
+        (By.CSS_SELECTOR, "#onetrust-banner-sdk button[title*='Accept']"),
+        # Some sites use a close button instead of accept
+        (By.CSS_SELECTOR, "#onetrust-close-btn-container button"),
+    ]
+
+    for by, sel in candidates:
+        try:
+            btn = WebDriverWait(driver, timeout).until(EC.element_to_be_clickable((by, sel)))
+            btn.click()
+            return True
+        except TimeoutException:
+            pass
+        except Exception:
+            # Keep going; different OneTrust variants can throw here
+            pass
+
+    # If we couldn't click, hide the overlay(s) to stop intercepting clicks
+    try:
+        driver.execute_script(
+            """
+            const ids = ['onetrust-banner-sdk', 'onetrust-policy'];
+            for (const id of ids) {
+              const el = document.getElementById(id);
+              if (el) el.style.display = 'none';
+            }
+            """
+        )
+        return True
+    except Exception:
+        return False
+    
 
 def parse_rsc_html(htmlstring):
     """Messy RSC HTML needs this special parser to fix problems before creating selector."""
@@ -435,7 +480,17 @@ class RscSearchScraper(SearchScraper):
             )
             driver.execute_script(page_string)
             log.debug(driver.page_source.encode("utf-8"))
-            next_button.click()
+            # Make sure it's in view, then click
+            try:
+                self.driver.execute_script("arguments[0].scrollIntoView({block:'center'});", next_button)
+            except Exception:
+                pass
+
+            try:
+                next_button.click()
+            except Exception:
+                # Fallback: JS click avoids "intercepted" errors when overlays are flaky
+                self.driver.execute_script("arguments[0].click();", next_button)
 
         # To ensure that we wait until the elements have loaded before scraping the webpage
         _ = wait.until(
