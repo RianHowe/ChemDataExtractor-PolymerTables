@@ -461,7 +461,7 @@ class Text(collections.abc.Sequence, BaseText):
     def tags(self):
         return [sent.tags for sent in self.sentences]
 
-    @property
+    @memoized_property
     def abbreviation_definitions(self):
         """
         A list of all abbreviation definitions in this Document. Each abbreviation is in the form
@@ -800,9 +800,13 @@ class Sentence(BaseText):
             else self.abbreviation_definitions
         )
         # Ensure abbreviation entity matches long entity
-        # TODO: This is potentially a performance bottleneck?
+        # Build a first-token index so each position only checks relevant abbreviations
+        abbrev_index = {}
+        for abbr, long, ner_tag in abbrev_defs:
+            if abbr:
+                abbrev_index.setdefault(abbr[0], []).append((abbr, long, ner_tag))
         for i in range(0, len(ner_tags)):
-            for abbr, long, ner_tag in abbrev_defs:
+            for abbr, long, ner_tag in abbrev_index.get(self.raw_tokens[i], []):
                 if abbr == self.raw_tokens[i : i + len(abbr)]:
                     old_ner_tags = ner_tags[i : i + len(abbr)]
                     ner_tags[i] = "B-%s" % ner_tag if ner_tag is not None else None
@@ -883,7 +887,7 @@ class Sentence(BaseText):
 
             # Do splits
             split_spans = []
-            comps = list(regex_span_tokenize(currenttext, "(-|\+|\)?-to-\(?|···|/|\s)"))
+            comps = list(regex_span_tokenize(currenttext, r"(-|\+|\)?-to-\(?|···|/|\s)"))
             if len(comps) > 1:
                 for split in SPLITS:
                     if all(

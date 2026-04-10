@@ -702,7 +702,7 @@ class Document(BaseDocument):
         """Return metadata information"""
         return [el for el in self.elements if isinstance(el, MetaData)][0]
 
-    @property
+    @memoized_property
     def abbreviation_definitions(self):
         """
         A list of all abbreviation definitions in this Document. Each abbreviation is in the form
