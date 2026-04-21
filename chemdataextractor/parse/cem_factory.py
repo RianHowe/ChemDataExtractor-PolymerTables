@@ -75,7 +75,7 @@ class _CemFactory:
         self.bcm = kwargs.get("bcm", bcm.with_condition(not_separator))
         # self.joining_characters = kwargs.get("joining_characters", R(r'^\@|\/|:|[-–‐‑‒–—―]$'))
         self.joining_characters = kwargs.get(
-            "joining_characters", R(r"^\@|\/|[-–‐‑‒–—―]$")
+            "joining_characters", R(r"^\@|\/|[-–‐‑‒–—―]|g|b|co|copoly|alt|stat$") #rjh256 - added copolymer joining characters g,b,co,alt,stat
         )
 
         # Tagged chemical mentions - One B-CM tag followed by zero or more I-CM tags.
