@@ -40,6 +40,7 @@ class Compound(BaseModel):
     names = SetType(StringType(), parse_expression=names_only, updatable=True)
     labels = SetType(StringType(), parse_expression=NoMatch(), updatable=True)
     roles = SetType(StringType(), parse_expression=roles_only, updatable=True)
+    raw_cell_text = SetType(StringType())
     parsers = [
         CompoundParser(),
         CompoundHeadingParser(),

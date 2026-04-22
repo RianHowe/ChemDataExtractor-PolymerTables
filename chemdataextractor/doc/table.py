@@ -299,8 +299,7 @@ class Table(CaptionedElement):
             if new_chem_names == []: #if no match ignore
                 pass
             else:
-                #print("replacing compound names with cell header")
-                record.compound.names = new_chem_names
+                record.compound.raw_cell_text.update(new_chem_names)
 
     def _consolidate_by_row_col(self, records):
         """
