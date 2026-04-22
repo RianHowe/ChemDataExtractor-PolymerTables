@@ -26,6 +26,8 @@ from ..model.model import Compound
 from ..model.base import ModelList, ModelType
 from ..utils import memoized_property
 from pprint import pprint
+import re
+from ..model.units.quantity_model import QuantityModel
 
 log = logging.getLogger(__name__)
 log.setLevel(logging.INFO)
@@ -141,17 +143,39 @@ class Table(CaptionedElement):
     def definitions(self):
         return self.caption.definitions
 
-    def _parse_table(self, parser, cde_table):
+    def _parse_table(self, model, parser, cde_table):
         """
         Parses a table. The model and the category table have to be provided.
 
+        :param model: The model to use for parsing
         :param parser: parser to use for parsing of one row of the category table
         :param cde_table: list of Cell objects
         :return: Yields one result at a time
         """
+        
         if hasattr(parser, "parse_cell"):
             for cde_cell in cde_table:
-                # print(cde_cell.tagged_tokens)
+                #Efficiency improves based on method from Dingyun Huang, skip cells where a digit is not found in the data or a specifier is not found in the tokens
+                if issubclass(model, QuantityModel):
+                    #if there is no digit in the cell data, skip the quantity model
+                    if not any(char.isdigit() for char in cde_cell.data):
+                        log.debug('Skipping %s as no digit found in the cell' % model)
+                        continue
+
+                #skip model if no specifier found in the tokens
+                if not hasattr(model, 'specifier') or not hasattr(model.specifier, 'parse_expression') or model.specifier.parse_expression is None:
+                    log.warning('Quantity model %s does not have a specifier' % model)
+                else:
+                    count = 0
+                    for r in model.specifier.parse_expression.scan(cde_cell.tokens):
+                        count += 1
+                        break
+                    if count == 0:
+                        log.debug('Skipping %s as specifier not found in cell' % model)
+                        continue
+
+
+
                 log.debug(parser)
                 results = parser.parse_cell(cde_cell)
                 for result in results:
@@ -176,6 +200,7 @@ class Table(CaptionedElement):
         The function works via the following steps:
 
         - Step 1: The records are parsed from each cell using the parsers for each model
+        - Step 1A: Optional step to return full heading cell if a token found inside
         - Step 2: Consolidate records with matching rows or columns
         - Step 3: Any strict subsets are removed from this list
         - Step 4: Consolidate records globally throughout the table
@@ -196,9 +221,12 @@ class Table(CaptionedElement):
         for model in self._streamlined_models:
             for parser in model.parsers:
                 for cde_table in cde_tables:
-                    for record in self._parse_table(parser, cde_table):
+                    for record in self._parse_table(model, parser, cde_table):
                         if not record.is_empty:
                             table_records.append(record)
+
+        #Step 1A - rjh256
+        self._replace_compound_cell(table_records)	
 
         # Step 2
         self._consolidate_by_row_col(table_records)
@@ -231,6 +259,48 @@ class Table(CaptionedElement):
         while table.row_categories is not None:
             yield table.row_categories.category_table
             table = table.row_categories
+
+    def _replace_compound_cell(self, records):
+        """
+        Replaces compound name records with table cell headings if there is a match for the compound name inside the heading.
+        Useful where additional compound information is present in heading which is missed by CNER.
+        
+        :param ModelList(BaseModel) records: The records to evaluate
+        
+        """
+        for record in records:
+            try:
+                list(record.compound.names)
+            except AttributeError:
+                continue
+                
+            chem_names = list(record.compound.names) #extracts compound names and cell headers
+            col_heads = record.table_col_categories
+            row_heads = record.table_row_categories
+            
+            if isinstance(col_heads, str): #convert single headings to list
+                col_heads = [col_heads]
+                
+            if isinstance(row_heads, str):
+                row_heads = [row_heads]
+            
+            all_heads = col_heads + row_heads
+            
+            chem_to_match = rf"({re.escape(chem_names[0])})" #regex to combine search for multiple records in compound.names
+            for chem_name in chem_names[1:]: 
+                chem_to_match = rf"{chem_to_match}|({re.escape(chem_name)})"
+            
+            #print(chem_to_match)
+            #print(all_heads)
+            # for head in all_heads:
+                # print(re.match(chem_to_match, head))
+            new_chem_names = [head for head in all_heads if re.search(chem_to_match, head)] #
+            
+            if new_chem_names == []: #if no match ignore
+                pass
+            else:
+                #print("replacing compound names with cell header")
+                record.compound.names = new_chem_names
 
     def _consolidate_by_row_col(self, records):
         """
